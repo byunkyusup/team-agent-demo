@@ -10,6 +10,7 @@
 
 ## Global Constraints
 
+- **실행 모델**: 모든 서브에이전트(실행자·리뷰어·최종리뷰어)는 **Sonnet**으로 디스패치한다.
 - 순수 로직 모듈(`ax_state.py`, `ax_tasks.py`, `ax_commands.py`)은 **stdlib만** 사용. discord/PyYAML 등 신규 의존성 금지 (프로젝트 stdlib-우선 원칙).
 - **불변성**: 상태 전이 함수는 기존 객체를 변경하지 않고 새 객체를 반환한다 (`@dataclass(frozen=True)`).
 - **게이트마다 정지**: 진단·설계·구현·검증·정착 각 단계 완료 후 `status="awaiting_gate"`가 되며, 사람의 `!ok` 없이는 다음 단계로 전이하지 않는다. 자동 진행 절대 없음.
