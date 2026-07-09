@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AX 파이프라인 대시보드</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --line: #232a34;
+    --text: #e6edf3; --muted: #8b949e; --accent: #d4a24e;
+    --done: #3fb950; --current: #d4a24e; --pending: #30363d;
+    --stopped: #f85149;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--sans); line-height: 1.5;
+  }
+  header {
+    padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center;
+  }
+  h1 { font-size: 1.05rem; margin: 0; letter-spacing: .01em; font-weight: 600; }
+  h1 .dim { color: var(--accent); }
+  .controls { margin-left: auto; display: flex; gap: .5rem; flex-wrap: wrap; }
+  input {
+    background: var(--panel); border: 1px solid var(--line); color: var(--text);
+    padding: .45rem .6rem; border-radius: 7px; font: inherit; font-size: .85rem;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  main { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
+  .meta { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+  .meta .k { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
+  .meta .v { font-size: 1rem; font-weight: 600; }
+  .badge { padding: .15rem .55rem; border-radius: 999px; font-size: .78rem; font-weight: 600; }
+  .badge.running { background: rgba(212,162,78,.16); color: var(--accent); }
+  .badge.awaiting_gate { background: rgba(63,185,80,.16); color: var(--done); }
+  .badge.stopped { background: rgba(248,81,73,.16); color: var(--stopped); }
+  .badge.done { background: rgba(139,148,158,.16); color: var(--muted); }
+
+  .timeline { display: flex; gap: .5rem; margin-bottom: 1.75rem; overflow-x: auto; padding-bottom: .25rem; }
+  .stage {
+    flex: 1; min-width: 92px; padding: .7rem .6rem; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--panel); text-align: center;
+    position: relative; transition: transform .15s ease, border-color .15s ease;
+  }
+  .stage .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pending); margin: 0 auto .4rem; }
+  .stage .name { font-size: .82rem; font-weight: 600; }
+  .stage.done .dot { background: var(--done); }
+  .stage.current { border-color: var(--current); transform: translateY(-3px); box-shadow: 0 6px 18px rgba(212,162,78,.12); }
+  .stage.current .dot { background: var(--current); box-shadow: 0 0 0 4px rgba(212,162,78,.18); }
+  .stage.pending { opacity: .55; }
+
+  .gate {
+    display: flex; gap: .6rem; flex-wrap: wrap; margin-bottom: 1.5rem;
+    padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+    align-items: center;
+  }
+  .gate .hint { color: var(--muted); font-size: .85rem; margin-right: auto; }
+  button {
+    font: inherit; font-weight: 600; font-size: .88rem; cursor: pointer;
+    padding: .5rem 1.1rem; border-radius: 8px; border: 1px solid var(--line);
+    background: #1f2630; color: var(--text); transition: filter .12s ease, transform .12s ease;
+  }
+  button:hover { filter: brightness(1.2); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.ok { background: var(--done); color: #08130a; border-color: transparent; }
+  button.skip { background: #2a3038; }
+  button.stop { background: var(--stopped); color: #1a0605; border-color: transparent; }
+
+  .transcript-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .transcript-head {
+    padding: .6rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line);
+    font-size: .8rem; color: var(--muted); display: flex; justify-content: space-between;
+  }
+  pre.transcript {
+    margin: 0; padding: 1rem; max-height: 46vh; overflow: auto;
+    font-family: var(--mono); font-size: .78rem; line-height: 1.5; color: #cdd6e0;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .toast {
+    position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--accent); color: var(--text);
+    padding: .6rem 1.1rem; border-radius: 10px; font-size: .85rem; opacity: 0;
+    transition: opacity .2s ease; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AX 파이프라인 <span class="dim">// 라이브</span></h1>
+  <div class="controls">
+    <input id="slug" placeholder="slug (예: repeat-inquiry-triage)" size="26" />
+    <input id="token" type="password" placeholder="DASH_TOKEN" size="16" />
+  </div>
+</header>
+<main>
+  <div class="meta">
+    <div><div class="k">과제</div><div class="v" id="title">—</div></div>
+    <div><div class="k">단계</div><div class="v" id="stage">—</div></div>
+    <div><div class="k">상태</div><div class="v"><span class="badge" id="status">—</span></div></div>
+    <div><div class="k">재시도</div><div class="v" id="retries">—</div></div>
+  </div>
+
+  <div class="timeline" id="timeline"></div>
+
+  <div class="gate">
+    <span class="hint" id="gateHint">게이트 대기 시 버튼이 활성화됩니다.</span>
+    <button class="ok" data-action="ok" disabled>✓ 다음 (!ok)</button>
+    <button class="skip" data-action="skip" disabled>» 건너뛰기 (!skip)</button>
+    <button class="stop" data-action="stop" disabled>■ 중단 (!stop)</button>
+  </div>
+
+  <div class="transcript-wrap">
+    <div class="transcript-head"><span>에이전트 라이브 (tmux)</span><span id="polledAt">—</span></div>
+    <pre class="transcript" id="transcript">연결 대기 중…</pre>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  if (params.get("slug")) $("slug").value = params.get("slug");
+
+  let lastStatus = null;
+
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2200);
+  }
+
+  function renderTimeline(stages) {
+    $("timeline").innerHTML = stages.map((s) =>
+      `<div class="stage ${s.mark}"><div class="dot"></div><div class="name">${s.name}</div></div>`
+    ).join("");
+  }
+
+  function setGateEnabled(enabled) {
+    document.querySelectorAll(".gate button").forEach((b) => (b.disabled = !enabled));
+    $("gateHint").textContent = enabled
+      ? "게이트 대기 중 — 검토 후 진행하세요."
+      : "게이트 대기 시 버튼이 활성화됩니다.";
+  }
+
+  async function poll() {
+    const slug = $("slug").value.trim();
+    if (!slug) return;
+    try {
+      const r = await fetch(`/api/state?slug=${encodeURIComponent(slug)}`);
+      if (!r.ok) { $("transcript").textContent = `(${slug}) 상태 없음`; return; }
+      const d = await r.json();
+      $("title").textContent = d.title || d.slug;
+      $("stage").textContent = d.stage;
+      $("retries").textContent = d.retries;
+      const badge = $("status");
+      badge.textContent = d.status;
+      badge.className = "badge " + d.status;
+      renderTimeline(d.stages);
+      $("transcript").textContent = d.transcript || "(빈 화면)";
+      $("polledAt").textContent = new Date().toLocaleTimeString();
+      setGateEnabled(d.status === "awaiting_gate");
+      lastStatus = d.status;
+    } catch (e) {
+      $("polledAt").textContent = "연결 오류";
+    }
+  }
+
+  async function gate(action) {
+    const slug = $("slug").value.trim();
+    const token = $("token").value;
+    if (!slug) return toast("slug를 입력하세요");
+    if (!token) return toast("DASH_TOKEN을 입력하세요");
+    try {
+      const r = await fetch("/api/gate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug, action, token }),
+      });
+      const d = await r.json();
+      if (!r.ok) return toast("거부: " + (d.error || r.status));
+      toast(`게이트 ${action} → ${d.stage}/${d.status}`);
+      poll();
+    } catch (e) {
+      toast("요청 실패");
+    }
+  }
+
+  document.querySelectorAll(".gate button").forEach((b) =>
+    b.addEventListener("click", () => gate(b.dataset.action))
+  );
+  $("slug").addEventListener("change", poll);
+
+  poll();
+  setInterval(poll, 2000);
+</script>
+</body>
+</html>
