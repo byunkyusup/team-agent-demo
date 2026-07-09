@@ -1,0 +1,33 @@
+# AX 팀 봇 컨테이너 오케스트레이션.
+#
+# ⚠️ 중요: 이 봇은 호스트의 tmux 세션(claude가 도는 곳)을 조작한다.
+#   - Linux 호스트: 아래 tmux 소켓 볼륨 마운트로 "컨테이너 봇 → 호스트 tmux"가 동작한다.
+#   - macOS/Windows(Docker Desktop): 유닉스 소켓이 VM 경계를 넘지 못해 이 방식은 동작하지 않는다.
+#     → macOS에서는 봇을 호스트에서 직접 실행하라(`python -m bot.discord_team_bot`).
+#       Docker는 "상시 켜진 Linux 호스트 배포"용으로 쓰는 것이 본래 목적이다.
+#
+# 사용법(Linux 호스트):
+#   HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --build
+#   (bot/.env 에 DISCORD_TOKEN/DISCORD_CHANNEL_ID/DISCORD_USER_IDS/TMUX_SESSION 필요)
+
+services:
+  ax-bot:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: ax-team-bot
+    container_name: ax-team-bot
+    working_dir: /app
+    env_file:
+      - bot/.env
+    environment:
+      # 마운트된 소켓을 tmux가 찾도록 (호스트 uid 반영)
+      TMUX_TMPDIR: /tmp
+    # 호스트 uid:gid 로 실행해 tmux 소켓 권한을 맞춘다 (Linux)
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      # 리포 전체: ax/tasks 쓰기 + 산출물 읽기 + 코드
+      - .:/app
+      # 호스트 tmux 소켓 (Linux 전용, uid에 맞춰 경로 조정)
+      - /tmp/tmux-${HOST_UID:-1000}:/tmp/tmux-${HOST_UID:-1000}
+    restart: unless-stopped

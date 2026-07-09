@@ -34,3 +34,20 @@
 - 끝난 팀원은 즉시 종료
 - 단순·반복 작업은 팀 대신 단일 세션 subagent로
 - 모델 티어: 리드=Opus, 일반=Sonnet, 단순=Haiku
+
+## AX 파이프라인 (재사용 오케스트레이션)
+
+과제는 5단계를 순서대로 통과하며, 각 단계 완료 후 사람의 게이트 승인 전엔 다음 역할을 소환하지 않는다.
+
+| 단계 | 역할(subagent) | 산출물 영역 |
+|------|----------------|-------------|
+| 1 진단 | ax-analyst | `ax/diagnosis/` |
+| 2 설계 | solution-architect | `ax/design/` |
+| 3 구현 | general-purpose(+tdd-guide) | `src/`, `tests/` |
+| 4 검증 | code-reviewer | `reports/review/` |
+| 5 정착 | doc-updater | `docs/` |
+
+- 상태는 `ax/tasks/<slug>.md` 프론트매터 `stage/status/retries`로 관리(재개·감사).
+- 게이트: 각 단계 완료 → `awaiting_gate`. `!ok`(다음)/`!stop`(중단)/`!skip`(건너뛰기).
+- 재시도 상한: 검증 반려 시 구현 재소환 최대 2회. 초과 시 중단 + 사람 알림.
+- 산출물 검증: 단계 완료 시 산출물 파일이 실제 생성됐는지 확인. 없으면 실패 처리(조용한 실패 금지).
